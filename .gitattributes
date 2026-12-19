@@ -1,0 +1,5 @@
+* text=auto
+*.cs text
+*.bat text eol=crlf
+*.mof binary
+*.png binary

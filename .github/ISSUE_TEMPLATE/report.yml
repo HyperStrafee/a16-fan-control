@@ -1,0 +1,36 @@
+name: Problem or model report
+description: Something does not work, or you tried it on another model / Sorun veya model bildirimi
+body:
+  - type: input
+    id: model
+    attributes:
+      label: Laptop model
+      description: For example "GAMING A16 CVH". It is on the bottom label and in the report file.
+    validations:
+      required: true
+  - type: dropdown
+    id: result
+    attributes:
+      label: What happened?
+      options:
+        - Everything works
+        - Some modes do not work
+        - Fans do not react
+        - A fan stopped or the laptop overheated
+        - The program does not start or cannot connect
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Details
+      description: Which mode did you select, and what RPM and temperature did you see? Is GiMATE or Control Center running?
+    validations:
+      required: true
+  - type: textarea
+    id: report
+    attributes:
+      label: Report file
+      description: Run "A16FanControl.exe /report" and paste the contents of C:\A16FanControl_report.txt here.
+      render: text
