@@ -10,15 +10,19 @@ namespace FanKontrol
 {
     static class Theme
     {
-        public static readonly Color Bg = Color.FromArgb(12, 12, 14);
-        public static readonly Color Surface = Color.FromArgb(22, 22, 25);
-        public static readonly Color Surface2 = Color.FromArgb(32, 32, 36);
-        public static readonly Color Hover = Color.FromArgb(42, 42, 47);
-        public static readonly Color Border = Color.FromArgb(44, 44, 50);
-        public static readonly Color Track = Color.FromArgb(52, 52, 58);
-        public static readonly Color Text = Color.FromArgb(242, 242, 244);
-        public static readonly Color Muted = Color.FromArgb(140, 140, 150);
-        public static readonly Color Ink = Color.FromArgb(14, 14, 16); // text on white
+        public static readonly Color Bg = Color.FromArgb(9, 9, 11);
+        public static readonly Color Nav = Color.FromArgb(14, 13, 16);
+        public static readonly Color Surface = Color.FromArgb(20, 19, 23);
+        public static readonly Color Surface2 = Color.FromArgb(31, 29, 35);
+        public static readonly Color Hover = Color.FromArgb(44, 40, 48);
+        public static readonly Color Border = Color.FromArgb(56, 50, 59);
+        public static readonly Color Track = Color.FromArgb(54, 50, 58);
+        public static readonly Color Text = Color.FromArgb(246, 245, 248);
+        public static readonly Color Muted = Color.FromArgb(163, 159, 171);
+        public static readonly Color Ink = Color.FromArgb(14, 14, 16);
+        public static readonly Color Accent = Color.FromArgb(255, 34, 58);      // lines, lights
+        public static readonly Color AccentFill = Color.FromArgb(214, 18, 42);  // areas with white text
+        public static readonly Color AccentDark = Color.FromArgb(112, 6, 24);
 
         public static float Scale = 1f;
 
@@ -27,7 +31,7 @@ namespace FanKontrol
 
         public static Font Font(float pt, bool bold = false)
         {
-            return new Font(bold ? "Segoe UI Semibold" : "Segoe UI", pt, GraphicsUnit.Point);
+            return new Font("Bahnschrift", pt, bold ? FontStyle.Bold : FontStyle.Regular, GraphicsUnit.Point);
         }
 
         public static void Hq(Graphics g)
@@ -35,6 +39,45 @@ namespace FanKontrol
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.PixelOffsetMode = PixelOffsetMode.HighQuality;
             g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+        }
+
+        public static Color Mix(Color a, Color b, float t)
+        {
+            t = Math.Max(0, Math.Min(1, t));
+            return Color.FromArgb((int)(a.R + (b.R - a.R) * t), (int)(a.G + (b.G - a.G) * t), (int)(a.B + (b.B - a.B) * t));
+        }
+
+        // Rectangle with the top left and bottom right corners cut off
+        public static GraphicsPath Cut(RectangleF r, float c)
+        {
+            c = Math.Min(c, Math.Min(r.Width, r.Height) / 2);
+            var p = new GraphicsPath();
+            p.AddPolygon(new[] { new PointF(r.X + c, r.Y), new PointF(r.Right, r.Y), new PointF(r.Right, r.Bottom - c),
+                new PointF(r.Right - c, r.Bottom), new PointF(r.X, r.Bottom), new PointF(r.X, r.Y + c) });
+            return p;
+        }
+
+        public static GraphicsPath Slant(RectangleF r, float s)
+        {
+            var p = new GraphicsPath();
+            p.AddPolygon(new[] { new PointF(r.X + s, r.Y), new PointF(r.Right, r.Y), new PointF(r.Right - s, r.Bottom), new PointF(r.X, r.Bottom) });
+            return p;
+        }
+
+        public static void FillCut(Graphics g, Color c, RectangleF r, float cut)
+        {
+            using (var p = Cut(r, cut)) using (var b = new SolidBrush(c)) g.FillPath(b, p);
+        }
+
+        public static void DrawCut(Graphics g, Color c, RectangleF r, float cut, float width = 1f)
+        {
+            using (var p = Cut(r, cut)) using (var pen = new Pen(c, width)) g.DrawPath(pen, p);
+        }
+
+        // Red area with a slight change of tone
+        public static void FillAccent(Graphics g, RectangleF r, float cut)
+        {
+            using (var p = Cut(r, cut)) using (var b = new LinearGradientBrush(RectangleF.Inflate(r, 1, 1), AccentFill, Color.FromArgb(150, 8, 30), 25f)) g.FillPath(b, p);
         }
 
         public static GraphicsPath Round(RectangleF r, float radius)
@@ -109,12 +152,19 @@ namespace FanKontrol
             var g = e.Graphics;
             Theme.Hq(g);
             var r = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
-            Theme.FillRound(g, Theme.Surface, r, Theme.F(14));
-            Theme.DrawRound(g, Theme.Border, r, Theme.F(14));
-            using (var f = Theme.Font(8.5f, true))
+            float cut = Theme.F(16);
+            Theme.FillCut(g, Theme.Surface, r, cut);
+            Theme.DrawCut(g, Theme.Border, r, cut);
+            // red light along the cut corners
+            using (var pen = new Pen(Theme.Accent, Theme.F(2)))
+            {
+                g.DrawLines(pen, new[] { new PointF(r.X, r.Y + cut + Theme.F(16)), new PointF(r.X, r.Y + cut), new PointF(r.X + cut, r.Y), new PointF(r.X + cut + Theme.F(44), r.Y) });
+                g.DrawLines(pen, new[] { new PointF(r.Right, r.Bottom - cut - Theme.F(10)), new PointF(r.Right, r.Bottom - cut), new PointF(r.Right - cut, r.Bottom), new PointF(r.Right - cut - Theme.F(22), r.Bottom) });
+            }
+            using (var f = Theme.Font(10f, true))
             {
                 var tr = new RectangleF(Theme.F(18), Theme.F(12), Width - Theme.F(36), Theme.F(22));
-                Theme.DrawText(g, L.Upper(Text), f, Theme.Muted, tr, StringAlignment.Near, StringAlignment.Center);
+                Theme.DrawText(g, L.Upper(Text), f, Theme.Text, tr, StringAlignment.Near, StringAlignment.Center);
             }
             if (note.Length > 0)
             {
@@ -127,60 +177,11 @@ namespace FanKontrol
         }
     }
 
-    // 270 degree arc gauge with a large value in the middle
-    class ArcGauge : Ctl
-    {
-        float value, max = 100;
-        string valueText = "–", caption = "", sub = "";
-
-        public ArcGauge() { BackColor = Theme.Surface; }
-
-        public void Set(float v, float maximum, string text, string cap, string subText)
-        {
-            value = v; max = maximum > 0 ? maximum : 1; valueText = text; caption = cap; sub = subText;
-            Invalidate();
-        }
-
-        protected override void OnPaint(PaintEventArgs e)
-        {
-            var g = e.Graphics;
-            Theme.Hq(g);
-            float subH = Theme.F(22);
-            float d = Math.Min(Width - Theme.F(8), Height - subH - Theme.F(4));
-            var arc = new RectangleF((Width - d) / 2, Theme.F(2), d, d);
-            float w = Theme.F(9);
-            arc.Inflate(-w / 2, -w / 2);
-
-            using (var track = new Pen(Theme.Track, w) { StartCap = LineCap.Round, EndCap = LineCap.Round })
-                g.DrawArc(track, arc, 135, 270);
-            float frac = Math.Max(0, Math.Min(1, value / max));
-            if (frac > 0.005f)
-                using (var pen = new Pen(Theme.Text, w) { StartCap = LineCap.Round, EndCap = LineCap.Round })
-                    g.DrawArc(pen, arc, 135, 270 * frac);
-
-            using (var big = Theme.Font(22f, true))
-            {
-                var vr = new RectangleF(arc.X, arc.Y + arc.Height * 0.22f, arc.Width, arc.Height * 0.42f);
-                Theme.DrawText(g, valueText, big, Theme.Text, vr, StringAlignment.Center, StringAlignment.Center);
-            }
-            using (var small = Theme.Font(7.5f, true))
-            {
-                var cr = new RectangleF(arc.X, arc.Y + arc.Height * 0.62f, arc.Width, arc.Height * 0.16f);
-                Theme.DrawText(g, caption, small, Theme.Muted, cr, StringAlignment.Center, StringAlignment.Center);
-            }
-            using (var f = Theme.Font(9f))
-            {
-                var sr = new RectangleF(0, Height - subH, Width, subH);
-                Theme.DrawText(g, sub, f, Theme.Muted, sr, StringAlignment.Center, StringAlignment.Center);
-            }
-        }
-    }
-
     // Fan mode tile; the selected one is white with dark text
     class ModeTile : Ctl
     {
         bool selected;
-        public string Title = "", Desc = "";
+        public string Title = "", Desc = "", Icon = "";
 
         public bool Selected { get { return selected; } set { selected = value; Invalidate(); } }
 
@@ -191,24 +192,18 @@ namespace FanKontrol
             var g = e.Graphics;
             Theme.Hq(g);
             var r = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
-            Color bg = selected ? Theme.Text : (hover && Enabled ? Theme.Hover : Theme.Surface2);
-            Theme.FillRound(g, bg, r, Theme.F(10));
-            if (!selected) Theme.DrawRound(g, Theme.Border, r, Theme.F(10));
+            if (selected) Theme.FillAccent(g, r, Theme.F(12));
+            else Theme.FillCut(g, hover && Enabled ? Theme.Hover : Theme.Surface2, r, Theme.F(12));
+            Theme.DrawCut(g, selected ? Theme.Accent : Theme.Border, r, Theme.F(12), Theme.F(selected ? 1.6f : 1f));
 
-            Color title = !Enabled ? Theme.Track : selected ? Theme.Ink : Theme.Text;
-            Color desc = selected ? Color.FromArgb(90, 90, 98) : Theme.Muted;
+            Color title = !Enabled ? Theme.Muted : Theme.Text;
+            Color desc = selected ? Color.FromArgb(255, 222, 226) : Theme.Muted;
             float pad = Theme.F(14);
-            using (var f = Theme.Font(11.5f, true))
-                Theme.DrawText(g, Title, f, title, new RectangleF(pad, pad, Width - 2 * pad, Height * 0.42f), StringAlignment.Near, StringAlignment.Center);
+            Glyph.Draw(g, Icon, 20f, selected ? Color.White : Theme.Muted, new RectangleF(pad - Theme.F(4), pad, Theme.F(36), Theme.F(34)));
+            using (var f = Theme.Font(12.5f, true))
+                Theme.DrawText(g, Title, f, title, new RectangleF(pad, Height * 0.5f, Width - 1.4f * pad, Theme.F(24)), StringAlignment.Near, StringAlignment.Center);
             using (var f = Theme.Font(8.5f))
-                Theme.DrawText(g, Desc, f, desc, new RectangleF(pad, pad + Height * 0.40f, Width - 2 * pad, Height * 0.3f), StringAlignment.Near, StringAlignment.Near);
-
-            if (selected)
-            {
-                float dot = Theme.F(8);
-                using (var b = new SolidBrush(Theme.Ink))
-                    g.FillEllipse(b, Width - pad - dot, pad + Theme.F(4), dot, dot);
-            }
+                Theme.DrawText(g, Desc, f, desc, new RectangleF(pad, Height * 0.5f + Theme.F(25), Width - 1.2f * pad, Theme.F(20)), StringAlignment.Near, StringAlignment.Center);
         }
     }
 
@@ -273,17 +268,18 @@ namespace FanKontrol
             var g = e.Graphics;
             Theme.Hq(g);
             var r = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
-            Theme.FillRound(g, Theme.Surface2, r, Height / 2f);
+            Theme.FillCut(g, Theme.Surface2, r, Theme.F(9));
+            Theme.DrawCut(g, Theme.Border, r, Theme.F(9));
             using (var f = Theme.Font(9.5f, true))
             {
                 for (int i = 0; i < items.Length; i++)
                 {
                     var pr = Part(i);
-                    Color c = !Enabled ? Theme.Track : Theme.Muted;
+                    Color c = !Enabled ? Color.FromArgb(104, 100, 111) : Theme.Muted;
                     if (i == selected && Enabled)
                     {
-                        Theme.FillRound(g, Theme.Text, pr, pr.Height / 2);
-                        c = Theme.Ink;
+                        Theme.FillAccent(g, pr, Theme.F(8));
+                        c = Color.White;
                     }
                     else if (i == hot && Enabled) c = Theme.Text;
                     Theme.DrawText(g, items[i], f, c, pr, StringAlignment.Center, StringAlignment.Center);
@@ -385,8 +381,8 @@ namespace FanKontrol
             var top = new RectangleF(0, 0, Width, Height - Theme.F(20));
             using (var f = Theme.Font(9f))
             {
-                Theme.DrawText(g, Label, f, Enabled ? Theme.Muted : Theme.Track, top, StringAlignment.Near, StringAlignment.Center);
-                Theme.DrawText(g, Format(value), f, Enabled ? Theme.Text : Theme.Track, top, StringAlignment.Far, StringAlignment.Center);
+                Theme.DrawText(g, Label, f, Enabled ? Theme.Muted : Color.FromArgb(104, 100, 111), top, StringAlignment.Near, StringAlignment.Center);
+                Theme.DrawText(g, Format(value), f, Enabled ? Theme.Text : Color.FromArgb(104, 100, 111), top, StringAlignment.Far, StringAlignment.Center);
             }
 
             var t = TrackRect();
@@ -407,16 +403,26 @@ namespace FanKontrol
             }
             else
             {
-                Theme.FillRound(g, Theme.Track, t, t.Height / 2);
-                if (frac > 0) Theme.FillRound(g, Enabled ? Theme.Text : Theme.Muted, new RectangleF(t.X, t.Y, Math.Max(t.Height, t.Width * frac), t.Height), t.Height / 2);
+                using (var b = new SolidBrush(Theme.Track)) g.FillRectangle(b, t);
+                if (frac > 0 && Enabled)
+                    using (var b = new LinearGradientBrush(new RectangleF(t.X - 1, t.Y, t.Width * frac + 2, t.Height), Theme.AccentDark, Theme.Accent, 0f)) g.FillRectangle(b, t.X, t.Y, t.Width * frac, t.Height);
             }
 
             float k = Theme.F(dragging || hover ? 9 : 8);
             var kr = new RectangleF(kx - k, t.Y + t.Height / 2 - k, 2 * k, 2 * k);
-            using (var b = new SolidBrush(HueMode ? HueColor(value) : (Enabled ? Theme.Text : Theme.Muted)))
-                g.FillEllipse(b, kr);
-            using (var pen = new Pen(HueMode ? Theme.Text : Theme.Surface, Theme.F(HueMode ? 2.5f : 2f)))
-                g.DrawEllipse(pen, kr);
+            if (HueMode)
+            {
+                using (var b = new SolidBrush(HueColor(value))) g.FillEllipse(b, kr);
+                using (var pen = new Pen(Theme.Text, Theme.F(2.5f))) g.DrawEllipse(pen, kr);
+                return;
+            }
+            // slanted handle
+            float sx = Theme.F(4), hw = Theme.F(6), hh = k;
+            float my = t.Y + t.Height / 2;
+            var knob = new[] { new PointF(kx - hw + sx, my - hh), new PointF(kx + hw + sx / 2, my - hh), new PointF(kx + hw - sx, my + hh), new PointF(kx - hw - sx / 2, my + hh) };
+            if (Enabled)
+                using (var pen = new Pen(Color.FromArgb(70, Theme.Accent), Theme.F(6))) g.DrawPolygon(pen, knob);
+            using (var b = new SolidBrush(Enabled ? Color.White : Theme.Track)) g.FillPolygon(b, knob);
         }
     }
 
@@ -460,6 +466,8 @@ namespace FanKontrol
             set { if (on == value) return; on = value; Invalidate(); }
         }
 
+        public bool LabelLeft; // label at the left edge instead of next to the switch
+
         public Toggle(string label) { Text = label; BackColor = Theme.Bg; Cursor = Cursors.Hand; }
 
         protected override void OnMouseClick(MouseEventArgs e)
@@ -476,14 +484,177 @@ namespace FanKontrol
             Theme.Hq(g);
             float h = Theme.F(20), w = Theme.F(36);
             var pill = new RectangleF(Width - w - 1, (Height - h) / 2, w, h);
-            Theme.FillRound(g, on ? Theme.Text : Theme.Track, pill, h / 2);
+            if (on && Enabled) Theme.FillAccent(g, pill, Theme.F(6)); else Theme.FillCut(g, Theme.Track, pill, Theme.F(6));
             float k = h - Theme.F(6);
             float kx = on ? pill.Right - k - Theme.F(3) : pill.X + Theme.F(3);
-            using (var b = new SolidBrush(on ? Theme.Ink : Theme.Text))
-                g.FillEllipse(b, kx, pill.Y + Theme.F(3), k, k);
+            Theme.FillCut(g, Color.White, new RectangleF(kx, pill.Y + Theme.F(3), k, k), Theme.F(4));
             using (var f = Theme.Font(9f))
-                Theme.DrawText(g, Text, f, hover ? Theme.Text : Theme.Muted, new RectangleF(0, 0, pill.X - Theme.F(10), Height), StringAlignment.Far, StringAlignment.Center);
+                Theme.DrawText(g, Text, f, hover ? Theme.Text : Theme.Muted, new RectangleF(0, 0, pill.X - Theme.F(10), Height), LabelLeft ? StringAlignment.Near : StringAlignment.Far, StringAlignment.Center);
         }
+    }
+
+    // Push button; the primary one is white
+    class PushButton : Ctl
+    {
+        readonly bool primary;
+
+        public PushButton(string label, bool isPrimary) { Text = label; primary = isPrimary; BackColor = Theme.Surface; Cursor = Cursors.Hand; }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            Theme.Hq(g);
+            var r = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
+            if (primary && Enabled) Theme.FillAccent(g, r, Theme.F(10));
+            else Theme.FillCut(g, hover && Enabled ? Theme.Hover : Theme.Surface2, r, Theme.F(10));
+            Theme.DrawCut(g, primary && Enabled ? Theme.Accent : hover && Enabled ? Theme.Muted : Theme.Border, r, Theme.F(10));
+            Color c = Enabled ? Theme.Text : Theme.Muted;
+            using (var f = Theme.Font(9.5f, true))
+                Theme.DrawText(g, Text, f, c, r, StringAlignment.Center, StringAlignment.Center);
+        }
+    }
+
+    // Wrapped paragraph
+    class Note : Ctl
+    {
+        public Note(string text) { Text = text; BackColor = Theme.Surface; ForeColor = Theme.Muted; }
+
+        protected override void OnTextChanged(EventArgs e) { Invalidate(); base.OnTextChanged(e); }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Theme.Hq(e.Graphics);
+            using (var f = Theme.Font(8.5f))
+            using (var b = new SolidBrush(ForeColor))
+                e.Graphics.DrawString(Text, f, b, new RectangleF(0, 0, Width, Height));
+        }
+    }
+
+    // Name on the left, value on the right, one line each
+    class InfoRows : Ctl
+    {
+        string[] rows = new string[0];
+
+        public InfoRows() { BackColor = Theme.Surface; }
+
+        // name, value, name, value ...
+        public void Set(params string[] pairs) { rows = pairs; Invalidate(); }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            Theme.Hq(g);
+            float h = Theme.F(28);
+            using (var f = Theme.Font(9f))
+            using (var fb = Theme.Font(9f, true))
+            using (var pen = new Pen(Theme.Border))
+                for (int i = 0; i + 1 < rows.Length; i += 2)
+                {
+                    float y = i / 2 * h;
+                    if (i > 0) g.DrawLine(pen, 0, y, Width, y);
+                    Theme.DrawText(g, rows[i], f, Theme.Muted, new RectangleF(0, y, Width * 0.48f, h), StringAlignment.Near, StringAlignment.Center);
+                    Theme.DrawText(g, rows[i + 1], fb, Theme.Text, new RectangleF(Width * 0.42f, y, Width * 0.58f, h), StringAlignment.Far, StringAlignment.Center);
+                }
+        }
+    }
+
+    // Line of the last two minutes for one measurement. Hover shows the value at that moment.
+    class TrendChart : Ctl
+    {
+        const int Capacity = 120;
+        readonly System.Collections.Generic.List<float> values = new System.Collections.Generic.List<float>();
+        readonly string title, unit;
+        readonly float max;
+        float limit;
+        int hot = -1;
+
+        public TrendChart(string name, string unitText, float maximum)
+        {
+            title = name; unit = unitText; max = maximum;
+            BackColor = Theme.Surface;
+        }
+
+        // limitLine: dashed line for the active limit, 0 = none
+        public void Add(float v, float limitLine)
+        {
+            values.Add(v);
+            if (values.Count > Capacity) values.RemoveAt(0);
+            limit = limitLine;
+            Invalidate();
+        }
+
+        string Unit { get { return unit == "°" ? unit : " " + unit; } }
+
+        RectangleF Plot() { return new RectangleF(0, Theme.F(28), Width - Theme.F(4), Height - Theme.F(46)); }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            var p = Plot();
+            int slot = (int)Math.Round((e.X - p.X) / p.Width * (Capacity - 1));
+            int i = slot - (Capacity - values.Count);
+            hot = i >= 0 && i < values.Count ? i : -1;
+            Invalidate();
+            base.OnMouseMove(e);
+        }
+
+        protected override void OnMouseLeave(EventArgs e) { hot = -1; base.OnMouseLeave(e); }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            Theme.Hq(g);
+            var p = Plot();
+            var top = new RectangleF(0, 0, Width, Theme.F(24));
+            bool any = values.Count > 0;
+            int shown = hot >= 0 && hot < values.Count ? hot : values.Count - 1;
+            using (var f = Theme.Font(9f))
+            using (var fb = Theme.Font(12f, true))
+            {
+                Theme.DrawText(g, title, f, Theme.Muted, top, StringAlignment.Near, StringAlignment.Center);
+                Theme.DrawText(g, any ? values[shown].ToString("0") + Unit : "–", fb, Theme.Text, top, StringAlignment.Far, StringAlignment.Center);
+            }
+            using (var pen = new Pen(Theme.Border))
+            {
+                g.DrawLine(pen, p.X, p.Bottom, p.Right, p.Bottom);
+                g.DrawLine(pen, p.X, p.Y, p.Right, p.Y);
+            }
+            using (var f = Theme.Font(7.5f))
+            {
+                var foot = new RectangleF(0, p.Bottom + Theme.F(1), Width, Theme.F(16));
+                int ago = values.Count - 1 - shown;
+                Theme.DrawText(g, hot >= 0 ? L.T(ago + " s ago", ago + " sn önce") : L.T("last 2 min", "son 2 dk"), f, Theme.Muted, foot, StringAlignment.Near, StringAlignment.Center);
+                Theme.DrawText(g, limit > 0 ? L.T("limit ", "sınır ") + limit.ToString("0") + Unit : "0–" + max.ToString("0"), f, Theme.Muted, foot, StringAlignment.Far, StringAlignment.Center);
+            }
+            Func<float, float> y = v => p.Bottom - Math.Max(0, Math.Min(1, v / max)) * p.Height;
+            Func<int, float> x = i => p.X + (Capacity - values.Count + i) * p.Width / (Capacity - 1);
+            if (limit > 0 && limit <= max)
+                using (var pen = new Pen(Theme.Muted, Theme.F(1)) { DashStyle = DashStyle.Dash })
+                    g.DrawLine(pen, p.X, y(limit), p.Right, y(limit));
+            if (values.Count > 1)
+            {
+                var pts = new PointF[values.Count];
+                for (int i = 0; i < pts.Length; i++) pts[i] = new PointF(x(i), y(values[i]));
+                var area = new PointF[pts.Length + 2];
+                pts.CopyTo(area, 0);
+                area[pts.Length] = new PointF(pts[pts.Length - 1].X, p.Bottom);
+                area[pts.Length + 1] = new PointF(pts[0].X, p.Bottom);
+                using (var b = new LinearGradientBrush(new RectangleF(p.X, p.Y - 1, p.Width, p.Height + 2), Color.FromArgb(110, Theme.Accent), Color.FromArgb(6, Theme.Accent), 90f)) g.FillPolygon(b, area);
+                using (var pen = new Pen(Theme.Accent, Theme.F(2)) { LineJoin = LineJoin.Round })
+                    g.DrawLines(pen, pts);
+            }
+            if (hot >= 0 && hot < values.Count)
+            {
+                using (var pen = new Pen(Theme.Muted, 1)) g.DrawLine(pen, x(hot), p.Y, x(hot), p.Bottom);
+                float d = Theme.F(8);
+                using (var b = new SolidBrush(Theme.Text)) g.FillEllipse(b, x(hot) - d / 2, y(values[hot]) - d / 2, d, d);
+            }
+        }
+    }
+
+    // One page of the window
+    class Page : Ctl
+    {
+        public Page() { BackColor = Theme.Bg; }
     }
 
     // Title bar button: minimize or close
@@ -497,8 +668,8 @@ namespace FanKontrol
         {
             var g = e.Graphics;
             Theme.Hq(g);
-            if (hover) Theme.FillRound(g, close ? Theme.Text : Theme.Surface2, new RectangleF(0, 0, Width - 1, Height - 1), Theme.F(8));
-            Color c = hover && close ? Theme.Ink : (hover ? Theme.Text : Theme.Muted);
+            if (hover) Theme.FillCut(g, close ? Theme.AccentFill : Theme.Surface2, new RectangleF(0, 0, Width - 1, Height - 1), Theme.F(8));
+            Color c = hover ? Theme.Text : Theme.Muted;
             float cx = Width / 2f, cy = Height / 2f, s = Theme.F(5);
             using (var pen = new Pen(c, Theme.F(1.6f)) { StartCap = LineCap.Round, EndCap = LineCap.Round })
             {

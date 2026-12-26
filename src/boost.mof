@@ -1,0 +1,16 @@
+#pragma namespace("\\\\.\\root\\WMI")
+// Method 231 (0xE7) exists in the BIOS but is missing from its published class definitions.
+[WMI, dynamic: ToInstance, provider("WmiProv"), Locale("MS\\0x409"), Description("Dynamic Boost state"), guid("{ABBC0F6F-8EA1-11d1-00A0-C90629100000}")]
+class A16_Boost_Get
+{
+  [key, read] string InstanceName;
+  [read] boolean Active;
+  [WmiMethodId(231), Implemented, read, write, Description("Dynamic Boost disabled on AC")] void GetBoostOff([out, Description("Data")] uint8 Data);
+};
+[WMI, dynamic: ToInstance, provider("WmiProv"), Locale("MS\\0x409"), Description("Dynamic Boost switch"), guid("{ABBC0F75-8EA1-11d1-00A0-C90629100000}")]
+class A16_Boost_Set
+{
+  [key, read] string InstanceName;
+  [read] boolean Active;
+  [WmiMethodId(231), Implemented, read, write, Description("Dynamic Boost on")] void SetBoostOn([in, Description("Data")] uint8 Data);
+};

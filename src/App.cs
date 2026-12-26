@@ -7,10 +7,10 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("A16 Fan Control")]
 [assembly: AssemblyProduct("A16 Fan Control")]
-[assembly: AssemblyDescription("Unofficial fan and keyboard light control for the Gigabyte GAMING A16")]
+[assembly: AssemblyDescription("Unofficial fan, power and keyboard light control for the Gigabyte GAMING A16")]
 [assembly: AssemblyCopyright("MIT License")]
-[assembly: AssemblyVersion("1.0.0.0")]
-[assembly: AssemblyFileVersion("1.0.0.0")]
+[assembly: AssemblyVersion("2.0.0.0")]
+[assembly: AssemblyFileVersion("2.0.0.0")]
 
 namespace FanKontrol
 {
@@ -35,7 +35,7 @@ namespace FanKontrol
             return s.ToUpper(Turkish ? CultureInfo.GetCultureInfo("tr-TR") : CultureInfo.InvariantCulture);
         }
 
-        public static string AppName { get { return T("A16 Fan Control", "A16 Fan Kontrol"); } }
+        public static string AppName { get { return T("A16 Control", "A16 Kontrol"); } }
     }
 
     // Runs before anything is written to the BIOS.
@@ -70,6 +70,26 @@ namespace FanKontrol
         }
 
         public static bool IsTested { get { return Classify(Manufacturer, Model) == Result.Tested; } }
+
+        // Intel versions of the GAMING A16 (CVH, CMH, CTH ...): same platform as the tested one, but not measured
+        public static bool IsIntelA16 { get { return Model.IndexOf("GAMING A16 C", StringComparison.OrdinalIgnoreCase) >= 0; } }
+
+        // The processor profile was only measured on one model. Asked once per model, default "No".
+        public static bool ConfirmProcessorProfile()
+        {
+            const string Key = "untested.processor.accepted";
+            if (IsTested || Settings.GetString(Key, "") == Model) return true;
+            if (MessageBox.Show(
+                L.T("The processor profile was only measured on the GAMING A16 CVH.\n\nYour laptop: " + Model +
+                    "\n\nIt raises the processor power limit, runs the fans at 100%, slows the graphics card down when needed and closes Gigabyte Control Center. " +
+                    "It may do nothing on your model, or the laptop may get hotter. Watch the temperatures at first.\n\nTurn it on at your own risk?",
+                    "İşlemci profili yalnızca GAMING A16 CVH üzerinde ölçüldü.\n\nLaptopun: " + Model +
+                    "\n\nİşlemcinin güç sınırını yükseltir, fanları %100 çalıştırır, gerekince ekran kartını yavaşlatır ve Gigabyte Control Center'ı kapatır. " +
+                    "Senin modelinde işe yaramayabilir ya da laptop daha çok ısınabilir. İlk başta sıcaklıkları izle.\n\nSorumluluğu alıp açmak istiyor musun?"),
+                L.AppName, MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return false;
+            Settings.Set(Key, Model);
+            return true;
+        }
 
         // True if the application may start
         public static bool Confirm()

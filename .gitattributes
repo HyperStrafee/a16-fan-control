@@ -3,3 +3,4 @@
 *.bat text eol=crlf
 *.mof binary
 *.png binary
+*.bin binary

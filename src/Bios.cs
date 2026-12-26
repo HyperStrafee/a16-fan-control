@@ -50,6 +50,18 @@ namespace FanKontrol
             setObj.InvokeMethod(method, p, null);
         }
 
+        // Battery charge limit in percent. Policy 4 = stop at the given level, 0 = always charge to 100
+        // (same values as the gigabyte-laptop-wmi Linux driver).
+        public static int ChargeLimit
+        {
+            get { return Get("GetChargePolicy") == 0 ? 100 : Get("GetChargeStop"); }
+            set
+            {
+                Set("SetChargePolicy", value >= 100 ? 0 : 4);
+                Set("SetChargeStop", Math.Max(60, Math.Min(100, value)));
+            }
+        }
+
         // SetFanModeNotify tells the BIOS the performance mode, which sets the GPU power limit
         // (measured on the A16 CVH with RTX 5060: 2 -> ~75-85 W, 0/1/3/5 -> ~50 W).
         const int PfmGaming = 2;
@@ -79,6 +91,16 @@ namespace FanKontrol
             Set("SetFixedFanStatus", 1);
         }
 
+        // Asks for full speed again without touching the performance mode
+        public static void RepeatFullSpeed()
+        {
+            Set("SetAutoFanStatus", 0);
+            Set("SetFixedFanSpeed", 229);
+            Set("SetGPUFanDuty", 229);
+            Set("SetStepFanStatus", 1);
+            Set("SetFixedFanStatus", 1);
+        }
+
         public static void Apply(FanMode mode)
         {
             switch (mode)
@@ -91,50 +113,18 @@ namespace FanKontrol
         }
     }
 
-    // Current GPU power draw and limit from nvidia-smi; null without the NVIDIA driver
-    static class GpuPower
-    {
-        public static double[] Read()
-        {
-            try
-            {
-                var psi = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "nvidia-smi.exe"),
-                    "--query-gpu=power.draw,enforced.power.limit --format=csv,noheader,nounits")
-                {
-                    UseShellExecute = false,
-                    RedirectStandardOutput = true,
-                    CreateNoWindow = true
-                };
-                using (var p = Process.Start(psi))
-                {
-                    string[] v = p.StandardOutput.ReadLine().Split(',');
-                    p.WaitForExit(2000);
-                    return new[]
-                    {
-                        double.Parse(v[0], CultureInfo.InvariantCulture),
-                        double.Parse(v[1], CultureInfo.InvariantCulture)
-                    };
-                }
-            }
-            catch
-            {
-                return null;
-            }
-        }
-    }
-
     // Some Windows installs (for example stripped-down Windows 10) do not import the BIOS class
     // definitions into the WMI repository and fail with "Invalid class" although the ACPI device
     // works. In that case the embedded gb_wmiacpi.mof is registered once with mofcomp.
     static class ClassRegistrar
     {
         // Returns null on success, otherwise the error text
-        public static string Register()
+        public static string Register(string resource = "gb_wmiacpi.mof")
         {
-            string tmp = Path.Combine(Path.GetTempPath(), "FanKontrol_gb_wmiacpi.mof");
+            string tmp = Path.Combine(Path.GetTempPath(), "FanKontrol_" + resource);
             try
             {
-                using (Stream res = typeof(ClassRegistrar).Assembly.GetManifestResourceStream("gb_wmiacpi.mof"))
+                using (Stream res = typeof(ClassRegistrar).Assembly.GetManifestResourceStream(resource))
                 using (FileStream f = File.Create(tmp))
                     res.CopyTo(f);
 
@@ -166,6 +156,60 @@ namespace FanKontrol
         {
             var mex = ex as ManagementException;
             return mex != null && mex.ErrorCode == ManagementStatus.InvalidClass;
+        }
+    }
+
+    // NVIDIA Dynamic Boost switch of the BIOS (WMI method 0xE7).
+    // With Dynamic Boost on, the NVIDIA driver shares 100 W between both chips and leaves the processor about
+    // 25 W under load; it also writes that number to the embedded controller (ACPI: NPCF function 9 -> EC0.DBPL).
+    // Off: the graphics card stays at 70 W instead of 85 W and the processor is no longer held back by it.
+    // SetFanModeNotify switches it on again, so the engine checks it regularly.
+    static class DynamicBoost
+    {
+        static ManagementObject getObj, setObj;
+        static bool failed;
+
+        static ManagementObject Find(string cls)
+        {
+            using (var s = new ManagementObjectSearcher(@"root\WMI", "SELECT * FROM " + cls))
+                foreach (ManagementObject o in s.Get())
+                    return o;
+            throw new InvalidOperationException(cls);
+        }
+
+        static void Connect()
+        {
+            if (setObj != null) return;
+            try { getObj = Find("A16_Boost_Get"); setObj = Find("A16_Boost_Set"); }
+            catch
+            {
+                getObj = setObj = null;
+                string error = ClassRegistrar.Register("boost.mof");
+                if (error != null) throw new InvalidOperationException(error);
+                getObj = Find("A16_Boost_Get");
+                setObj = Find("A16_Boost_Set");
+            }
+        }
+
+        // False if the BIOS did not take the value
+        public static bool Set(bool on)
+        {
+            if (failed || !ModelCheck.IsIntelA16) return false; // the method number may mean something else elsewhere
+            try
+            {
+                Connect();
+                if (IsOn() == on) return true;
+                ManagementBaseObject p = setObj.GetMethodParameters("SetBoostOn");
+                p["Data"] = (byte)(on ? 1 : 0);
+                setObj.InvokeMethod("SetBoostOn", p, null);
+                return IsOn() == on;
+            }
+            catch { failed = true; return false; }
+        }
+
+        static bool IsOn()
+        {
+            return Convert.ToInt32(getObj.InvokeMethod("GetBoostOff", null, null)["Data"]) == 0;
         }
     }
 
@@ -216,6 +260,27 @@ namespace FanKontrol
             Section(sb, "Keyboard (HID 0414:8105)", delegate
             {
                 sb.AppendLine("  " + (Kb.Open() ? "found" : "not found"));
+            });
+
+            Section(sb, "Fans and BIOS state", delegate
+            {
+                Gb.Init();
+                foreach (string m in new[] { "getRpm1", "getRpm2", "getCpuTemp", "getGpuTemp1", "GetCPUFanDuty", "GetGPUFanDuty", "GetFixedFanStatus",
+                    "GetFixedFanSpeed", "GetStepFanStatus", "GetAutoFanStatus", "GetFanAdjustStatus", "GetChargePolicy", "GetChargeStop" })
+                    try { sb.AppendLine("  " + m + " = " + Gb.Get(m)); }
+                    catch (Exception ex) { sb.AppendLine("  " + m + " ! " + ex.Message.Trim()); }
+            });
+            Section(sb, "Processor (PawnIO)", delegate
+            {
+                if (!Cpu.Init()) { sb.AppendLine("  " + Cpu.Error); return; }
+                sb.AppendLine("  limits: " + Cpu.Limits);
+                PowerLimit? copy = Cpu.MmioLimits;
+                sb.AppendLine("  chipset copy: " + (copy.HasValue ? copy.Value.ToString() : "-"));
+                sb.AppendLine("  heat brake: " + (Cpu.TjMax - Cpu.TccOffset) + " C, now " + Cpu.PackageTemp() + " C, reasons 0x" + Cpu.Reasons().ToString("X8"));
+            });
+            Section(sb, "Graphics card", delegate
+            {
+                sb.AppendLine(Nv.Init() ? "  " + Nv.Name + ", " + Nv.Power.ToString("0") + " / " + Nv.PowerLimit.ToString("0") + " W, " + Nv.Temp + " C" : "  " + Nv.Error);
             });
 
             try { File.WriteAllText(ReportPath, sb.ToString(), Encoding.UTF8); }
@@ -302,7 +367,7 @@ namespace FanKontrol
     {
         const string TaskName = "FanKontrol";
 
-        static int Schtasks(string args)
+        public static int Schtasks(string args)
         {
             var psi = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "schtasks.exe"), args) { UseShellExecute = false, CreateNoWindow = true };
             using (var p = Process.Start(psi))
@@ -314,7 +379,12 @@ namespace FanKontrol
 
         public static bool IsEnabled()
         {
-            try { return Schtasks("/Query /TN " + TaskName) == 0; }
+            // The task may belong to an older copy in another folder, so the path is checked too
+            try
+            {
+                string task = File.ReadAllText(Path.Combine(Environment.SystemDirectory, @"Tasks\" + TaskName));
+                return task.IndexOf(SecurityElement.Escape(Application.ExecutablePath), StringComparison.OrdinalIgnoreCase) >= 0;
+            }
             catch { return false; }
         }
 
