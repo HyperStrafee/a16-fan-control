@@ -9,8 +9,8 @@ using System.Windows.Forms;
 [assembly: AssemblyProduct("A16 Fan Control")]
 [assembly: AssemblyDescription("Unofficial fan, power and keyboard light control for the Gigabyte GAMING A16")]
 [assembly: AssemblyCopyright("MIT License")]
-[assembly: AssemblyVersion("2.0.0.0")]
-[assembly: AssemblyFileVersion("2.0.0.0")]
+[assembly: AssemblyVersion("2.1.0.0")]
+[assembly: AssemblyFileVersion("2.1.0.0")]
 
 namespace FanKontrol
 {

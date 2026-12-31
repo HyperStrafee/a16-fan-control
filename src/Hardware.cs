@@ -289,7 +289,7 @@ namespace FanKontrol
     static class EmbeddedController
     {
         const ulong Data = 0x62, Command = 0x66;
-        const byte BoardSensor = 0xB3; // main board temperature on the A16 CVH, found by comparing recordings
+        const byte CaseSensor = 0x32; // slow temperature sensor of the A16 CVH, found by comparing recordings
 
         static PawnModule module;
         static Mutex mutex; // shared with other hardware monitors
@@ -313,7 +313,7 @@ namespace FanKontrol
         }
 
         // Degrees, or 0 if it cannot be read. Windows uses the same ports, so a value only counts if two readings agree.
-        public static int BoardTemp()
+        public static int CaseTemp()
         {
             if (failed || !ModelCheck.IsTested) return 0;
             bool owned = false;
@@ -326,7 +326,7 @@ namespace FanKontrol
                 }
                 try { owned = mutex.WaitOne(50); } catch (AbandonedMutexException) { owned = true; }
                 if (!owned) return 0;
-                int a = ReadByte(BoardSensor), b = ReadByte(BoardSensor);
+                int a = ReadByte(CaseSensor), b = ReadByte(CaseSensor);
                 return a >= 15 && a <= 110 && Math.Abs(a - b) <= 1 ? a : 0;
             }
             catch { failed = true; return 0; }

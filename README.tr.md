@@ -21,16 +21,17 @@ A16 CVH'de ekran kartı çalışmaya başlayınca işlemci 75 °C'de bile yakla�
 
 1. Control Center, ekran kartı çalışınca 25 W sınırı yazıyor.
 2. NVIDIA Dynamic Boost yaklaşık 100 W'ı iki çip arasında paylaştırıyor, işlemciye 25 W kadar kalıyor.
-3. Laptop sıcakken ve ekran kartı çok güç çekerken gömülü denetleyici (EC) ayrıca kesiyor.
+3. Gömülü denetleyici (EC) ayrıca kesiyor: iki çip birlikte çok güç çekince yaklaşık 25 W'a, yavaş ısınan kasa algılayıcısı 63 °C civarına varınca da ekran kartı az çalışsa bile yaklaşık 45 W'a. Tam kuralı bilinmiyor, ölçümler bunu gösteriyor.
 
-İşlemci profili Control Center'ı kapatır, Dynamic Boost'u BIOS'tan kapatır, üçüncü kesmeyi de tam hız fan ve biraz daha az güçle önlemeye çalışır. A16 CVH'de (i7-13620H, RTX 5060) yapay yükle ölçüldü:
+İşlemci profili Control Center'ı kapatır, Dynamic Boost'u BIOS'tan kapatır, üçüncü kesmeyi de önlemeye çalışır: adaptördeyken işlemci sınırı 55 W'ın altına inmez, iki çip çok güç çekerse ekran kartı yavaşlatılır. A16 CVH'de (i7-13620H, RTX 5060) yapay yükle ölçüldü:
 
 | Yük | Önce | İşlemci profiliyle |
 |---|---|---|
 | İşlemci tam, ekran kartı yaklaşık 20 W | 24 W, 2,0 GHz | Önce 82 W, sonra 53-57 W, 3,55 GHz |
-| İkisi de tam | 24 W, 2,0 GHz | 10-15 saniye sonra 45 W, 3,3 GHz |
+| Oyun benzeri, iki çip de çalışıyor (75 sn) | ölçülmedi | En az 51 W, 4,2-4,5 GHz, ekran kartı yaklaşık 33 W |
+| İkisi de tam | 24 W, 2,0 GHz | Yaklaşık 56 W, ama kesme 65 saniyede yine iki kez geldi |
 
-Bedeli: ekran kartı 85 W yerine en çok 70 W çeker, ikisi de tam yüklüyken daha da yavaşlatılır (testte 33 W). Ekran kartını zorlayan oyunlarda öbür profili kullan. Üçüncü kesme kaldırılamıyor, yalnızca önleniyor, yani kısa süre yine görülebilir.
+Bedeli: ekran kartı 85 W yerine en çok 70 W çeker, ikisi de çalışırken daha da yavaşlatılır (testte yaklaşık 30 W). Ekran kartını zorlayan oyunlarda öbür profili kullan. Üçüncü kesme kaldırılamıyor, yalnızca önleniyor, yani kısa süre yine görülebilir.
 
 ## Başka neler yapar
 

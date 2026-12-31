@@ -74,7 +74,7 @@ namespace FanKontrol
         public double SmartCap;    // watts, 0 = not limiting
         public double GpuPower, GpuLimit;
         public bool BoostOff;      // Dynamic Boost is switched off
-        public int BoardTemp;      // main board sensor of the embedded controller, 0 = unknown
+        public int CaseTemp;       // slow sensor of the embedded controller, 0 = unknown
         public bool FansBoosted;
         public int GpuCap;         // MHz set by the temperature control, 0 = none
         public int GpuClock, GpuMemClock, GpuTemp;
@@ -91,7 +91,13 @@ namespace FanKontrol
         // 24 W / 2.0 GHz while the graphics card works, although both registers allow 45 W or more.
         public bool HiddenLimit
         {
-            get { return Cpu && !OnBattery && (CpuReasons & 3) == 0 && CpuLoad > 75 && CpuPower > 5 && CpuPower < EffectivePl1 * 0.75; }
+            get
+            {
+                if (!Cpu || OnBattery || (CpuReasons & 3) != 0 || CpuPower <= 5) return false;
+                // "Power limited" although the visible limits are far away: also seen at the partial load of a game
+                if ((CpuReasons & 0xC00) != 0 && CpuLoad > 20 && CpuPower < 31 && EffectivePl1 >= 45) return true;
+                return CpuLoad > 75 && CpuPower < EffectivePl1 * 0.75;
+            }
         }
 
         public string CpuLimiter
@@ -129,18 +135,19 @@ namespace FanKontrol
         static double stockPl1 = 70, stockPl2 = 82, stockTau = 56;
         public static int ProcessorWatts { get { return (int)Math.Min(82, Math.Round(stockPl2)); } }
         const int BatteryPl1 = 30, BatteryPl2 = 45;
-        // What both chips may draw together: the 150 W adapter minus screen, memory, fans and losses
-        const double SharedBudget = 130, SmallestBudget = 70, ProcessorShare = 35;
-        // The embedded controller cuts the processor to 25 W a few seconds after the board sensor reaches 65
-        // degrees, but speeds the fans up only then. So the fans run at full speed from the start and the power is
-        // trimmed at 62.
-        const int BoardGoal = 62;
-        // Once the cut is active it stays until the graphics card has been idle for about two seconds, even if
-        // everything has cooled down. So the card is slowed down for a moment to end it.
-        const int BrakeSeconds = 4, ReleaseSeconds = 3, ReleaseClock = 210, ReleasePause = 45;
-        const double BudgetAfterBrake = 85;
+        // The embedded controller cuts the processor to about 25 W after both chips together have averaged roughly
+        // 100 W for 10 to 30 seconds. Measured on the CVH: every run above that was cut, at 60 as well as at 84
+        // degrees; runs that settled at 90 W or less never were. The exact rule inside the controller is not known.
+        const double SharedBudget = 88, SmallestBudget = 78;
+        // The processor limit never goes below this; whatever is too much is taken from the graphics card
+        const double ProcessorFloor = 55, LightGpu = 25;
+        // A second, milder cut comes even with a lightly used card: when the slow case sensor reached 63 degrees the
+        // controller allowed 55 W and 40 seconds later only 45 W. So the power is trimmed before that point.
+        const int CaseGoal = 62;
+        // Once the cut is active it stays until the graphics card draws clearly less (22 W was enough, 50 W was not)
+        const int BrakeSeconds = 2, ReleaseSeconds = 3, ReleaseClock = 1200, ReleasePause = 8, ClockAfterRelease = 1500;
         const int GpuCapFloor = 1200;
-        const double SmartFloor = 25; // the gentle control never goes below this
+        const double SmartFloor = 25; // the gentle control never goes below this (ProcessorFloor in the processor profile)
 
         static volatile CpuConfig config = new CpuConfig();
         static volatile Snapshot last = new Snapshot();
@@ -148,10 +155,10 @@ namespace FanKontrol
         static Thread worker;
         static readonly object sync = new object();
         static readonly Queue<bool> thermal = new Queue<bool>();
-        static double average, averagePower, smartCap, gpuAverage, loadAverage;
+        static double average, averagePower, smartCap, gpuAverage;
         static int busyCount, idleCount, stockOffset = 5;
         static bool gpuBusy, limitsTouched, offsetTouched, boostTouched, boostOff;
-        static int ticks, gpuCap, boardTemp, braked, releasing, sinceRelease = ReleasePause;
+        static int ticks, gpuCap, caseTemp, braked, releasing, sinceRelease = ReleasePause;
         public static int Releases; // how often the cut had to be ended
         static double budget = SharedBudget;
         static volatile bool wantFans, recheckBoost;
@@ -291,6 +298,8 @@ namespace FanKontrol
                 foreach (bool b in thermal) if (b) hot++;
                 s.ThermalPercent = hot * 100 / thermal.Count;
 
+                s.Limits = Cpu.Limits;
+                s.Mmio = Cpu.MmioLimits;
                 FreeProcessor(c, s);
                 Smart(c, s);
                 ApplyLimits(c, s);
@@ -307,12 +316,11 @@ namespace FanKontrol
         // Removes the brakes that hold the processor at 25 W while the graphics card works (A16 CVH, FB06):
         // 1. Control Center writes PL1 = 25 W            -> VendorGuard closes it
         // 2. Dynamic Boost gives the watts to the card   -> switched off in the BIOS
-        // 3. The embedded controller cuts the processor when the board sensor reaches 65 degrees
-        //                                                -> full fans all the time, then a little less power
+        // 3. The embedded controller cuts the processor when both chips draw too much together
+        //                                                -> the graphics card gives way, never the processor
         static void FreeProcessor(CpuConfig c, Snapshot s)
         {
             gpuAverage += (s.GpuPower - gpuAverage) / 3;
-            loadAverage += (s.CpuLoad - loadAverage) / 5;
             if (!c.Guard || !c.Manage || s.OnBattery)
             {
                 ReleaseProcessor();
@@ -326,10 +334,14 @@ namespace FanKontrol
             }
             wantFans = true;
             s.BoostOff = boostOff;
-            if (ticks % 2 == 0) HoldBoardTemp();
-            s.BoardTemp = boardTemp;
+            if (ticks % 3 == 0)
+            {
+                int t = EmbeddedController.CaseTemp();
+                if (t > 0) caseTemp = t; // otherwise keep the last reading
+            }
+            s.CaseTemp = caseTemp;
             s.FansBoosted = wantFans;
-            if (s.Gpu && !EndBrake(s)) HoldGpuTemp(c.GpuTarget, s);
+            if (s.Gpu && !EndBrake(s)) HoldGpu(c.GpuTarget, s);
             s.GpuCap = gpuCap;
         }
 
@@ -340,15 +352,13 @@ namespace FanKontrol
             if (releasing > 0)
             {
                 if (--releasing > 0) return true;
-                try { Nv.SetMaxClock(GpuTuning.MaxClock); } catch { }
-                gpuCap = 0;
+                // Not straight back to full speed, that would bring the cut back within seconds
+                try { Nv.SetMaxClock(ClockAfterRelease); gpuCap = ClockAfterRelease; } catch { }
                 sinceRelease = 0;
-                budget = Math.Min(budget, BudgetAfterBrake);
+                budget = Math.Max(SmallestBudget, budget - 5);
                 return false;
             }
-            bool cut = s.CpuLoad > 65 && s.CpuPower > 5 && s.CpuPower < 31 && s.CpuClock < 2600 && (s.CpuReasons & 3) == 0
-                && Cpu.Limits.Pl1 >= ProcessorShare - 1;
-            braked = cut ? braked + 1 : 0;
+            braked = s.HiddenLimit && s.CpuPower < 31 ? braked + 1 : 0;
             if (braked < BrakeSeconds || sinceRelease < ReleasePause) return false;
             try { Nv.SetMaxClock(ReleaseClock); } catch { return false; }
             braked = 0;
@@ -357,30 +367,44 @@ namespace FanKontrol
             return true;
         }
 
-        static void HoldBoardTemp()
+        // Degrees or watts the graphics card is over its share, negative = room left
+        public static double GpuExcess(double gpuWatts, double cpuWatts, double total)
         {
-            int t = EmbeddedController.BoardTemp();
-            if (t == 0) return; // keep the last decision
-            boardTemp = t;
-            if (t > BoardGoal)
-                budget = Math.Max(SmallestBudget, Math.Min(budget, gpuAverage + averagePower + 5) - 4 * (t - BoardGoal));
-            else if (t < BoardGoal) budget = Math.Min(SharedBudget, budget + 2);
+            // What the processor really uses plus some room to grow, at most its guaranteed part
+            double reserved = Math.Max(20, Math.Min(ProcessorFloor, cpuWatts + 6));
+            return gpuWatts - (total - reserved);
         }
 
-        static void HoldGpuTemp(int target, Snapshot s)
+        static void HoldGpu(int target, Snapshot s)
         {
-            int top = GpuTuning.MaxClock > 0 ? GpuTuning.MaxClock : Nv.MaxClock(Nv.Graphics);
-            int over = s.GpuTemp - target, next = gpuCap;
-            // The processor keeps at least its share; beyond that the card has to give way. Only while the
-            // processor is busy: a game that is held back by the graphics card should keep the whole card.
-            double missing = loadAverage > 50 ? ProcessorShare - (budget - gpuAverage) : -10;
-            if (missing > 0) over = Math.Max(over, (int)Math.Ceiling(missing * 0.8));
-            else if (missing > -5) over = Math.Max(over, 0);
-            if (over > 0) next = Math.Max(GpuCapFloor, Math.Min(gpuCap > 0 ? gpuCap : top, s.GpuClock) - 15 * over);
-            else if (gpuCap > 0 && over < -1) next = gpuCap + 15;
+            int top = GpuTuning.MaxClock > 0 ? GpuTuning.MaxClock : Nv.MaxClock(Nv.Graphics), next = gpuCap;
+            double over = Math.Max(s.GpuTemp - target, GpuExcess(gpuAverage, averagePower, WarmBudget(budget, caseTemp)));
+            if (over > 0) next = Math.Max(GpuCapFloor, Math.Min(gpuCap > 0 ? gpuCap : top, s.GpuClock) - (int)Math.Ceiling(15 * over));
+            else if (gpuCap > 0 && over < -2) next = gpuCap + (int)Math.Min(60, -8 * over);
             if (next >= top) next = 0;
             if (next == gpuCap) return;
             try { Nv.SetMaxClock(next > 0 ? next : GpuTuning.MaxClock); gpuCap = next; } catch { }
+        }
+
+        // Watts the processor may use in the processor profile
+        public static double ProcessorLimit(double gpuWatts, double total)
+        {
+            // With a lightly used card (Fortnite) no cut appeared in minutes at the full 82 W
+            if (gpuWatts < LightGpu) return ProcessorWatts;
+            return Math.Max(ProcessorFloor, Math.Round((total - gpuWatts) / 5) * 5);
+        }
+
+        // 82 W while the case is cool, falling to the guaranteed part at 62 degrees
+        public static double CaseLimit(int caseDegrees)
+        {
+            if (caseDegrees == 0) return ProcessorWatts;
+            return Math.Max(ProcessorFloor, Math.Min(ProcessorWatts, ProcessorFloor + 5 * (CaseGoal - caseDegrees)));
+        }
+
+        // Once the processor is down to its guaranteed part, the graphics card has to give way further
+        public static double WarmBudget(double total, int caseDegrees)
+        {
+            return Math.Max(ProcessorFloor + 17, total - 4 * Math.Max(0, caseDegrees - CaseGoal + 1));
         }
 
         static void ReleaseProcessor()
@@ -390,7 +414,7 @@ namespace FanKontrol
             if (boostTouched) DynamicBoost.Set(true);
             boostTouched = boostOff = wantFans = false;
             budget = SharedBudget;
-            boardTemp = 0;
+            caseTemp = 0;
         }
 
         // Average instead of the momentary value: a spike shorter than the filter time changes nothing.
@@ -401,11 +425,11 @@ namespace FanKontrol
             averagePower += (s.CpuPower - averagePower) / 5;
             s.CpuTempAvg = average;
             if (!c.Manage || !c.Smart) { smartCap = 0; return; }
-            double top = c.Pl2;
+            double top = c.Pl2, floor = c.Guard ? ProcessorFloor : SmartFloor;
             if (smartCap <= 0 || smartCap > top) smartCap = top;
-            if (average > c.Target + 1 && averagePower > SmartFloor)
+            if (average > c.Target + 1 && averagePower > floor)
                 // Start from what is really being used, otherwise the first steps have no effect
-                smartCap = Math.Max(SmartFloor, Math.Min(smartCap, averagePower + 4) - Math.Min(2, average - c.Target));
+                smartCap = Math.Max(floor, Math.Min(smartCap, averagePower + 4) - Math.Min(2, average - c.Target));
             else if (average < c.Target - 1) smartCap = Math.Min(top, smartCap + 1);
             s.SmartCap = smartCap < top ? smartCap : 0;
         }
@@ -425,9 +449,10 @@ namespace FanKontrol
             if (c.Guard && !s.OnBattery)
             {
                 // Everything the graphics card does not use goes to the processor
-                double rest = Math.Max(ProcessorShare, Math.Round((budget - gpuAverage) / 5) * 5);
+                // Both limits are the same: this processor stays at PL2 for minutes, PL1 alone would not hold it
+                double rest = Math.Min(ProcessorLimit(gpuAverage, budget), CaseLimit(caseTemp));
                 pl1 = Math.Min(c.Pl1, rest);
-                pl2 = Math.Min(c.Pl2, rest + 10);
+                pl2 = Math.Min(c.Pl2, rest);
             }
             if (s.OnBattery) { pl1 = Math.Min(pl1, BatteryPl1); pl2 = Math.Min(pl2, BatteryPl2); }
             if (smartCap > 0) { pl1 = Math.Min(pl1, smartCap); pl2 = Math.Min(pl2, smartCap); }
@@ -451,8 +476,8 @@ namespace FanKontrol
 
     // Gigabyte Control Center writes PL1 = 25 W as soon as the graphics card gets busy, to the MSR and also to
     // the memory mapped copy, which PawnIO can only read. So Control Center has to be closed while the copy
-    // still holds the high value. This removes one of two brakes: on the A16 CVH the processor also drops to
-    // about 25 W with Control Center closed (see Snapshot.HiddenLimit), and that one cannot be changed from here.
+    // still holds the high value. This removes one of three brakes: on the A16 CVH the processor also drops to
+    // about 25 W with Control Center closed; see Engine.FreeProcessor for the other two.
     static class VendorGuard
     {
         const string TaskName = "GimateServiceHelper";

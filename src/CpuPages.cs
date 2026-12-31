@@ -385,7 +385,7 @@ namespace FanKontrol
                 L.T("Limits in the processor", "İşlemcideki sınır"), s.Cpu ? s.Limits.Pl1.ToString("0") + " / " + s.Limits.Pl2.ToString("0") + " W" : "–",
                 L.T("Limits in the chipset copy", "Yonga setindeki kopya"), s.Mmio.HasValue ? s.Mmio.Value.Pl1.ToString("0") + " / " + s.Mmio.Value.Pl2.ToString("0") + " W" : "–",
                 L.T("Heat brake", "Isı freni"), s.Cpu ? s.TempLimit + "°" : "–",
-                L.T("Main board sensor", "Anakart algılayıcısı"), s.BoardTemp > 0 ? s.BoardTemp + "°" + (s.FansBoosted ? L.T(" · fans 100%", " · fanlar %100") : "") : "–",
+                L.T("Case sensor (limit at 63°)", "Kasa algılayıcısı (63'te fren)"), s.CaseTemp > 0 ? s.CaseTemp + "°" + (s.FansBoosted ? L.T(" · fans 100%", " · fanlar %100") : "") : "–",
                 "Gigabyte Control Center", VendorGuard.CenterRunning ? L.T("running", "çalışıyor") : L.T("closed", "kapalı"),
                 L.T("Power source", "Güç kaynağı"), s.OnBattery ? L.T("battery", "pil") : L.T("charger", "adaptör"));
         }

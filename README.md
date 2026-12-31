@@ -21,16 +21,17 @@ On the A16 CVH the processor drops to about 25 W and 2.0 GHz as soon as the grap
 
 1. Control Center writes a 25 W limit when the graphics card starts working.
 2. NVIDIA Dynamic Boost shares about 100 W between both chips and leaves the processor about 25 W.
-3. The embedded controller adds its own cut when the laptop is hot and the graphics card draws a lot.
+3. The embedded controller adds its own cut: about 25 W when both chips draw a lot together, and about 45 W once a slow case sensor has reached roughly 63 °C, even with a lightly used graphics card. The exact rule is not known, this is what the measurements show.
 
-The processor profile closes Control Center, switches Dynamic Boost off in the BIOS and holds back the third cut with full fans and slightly less power. Measured on the A16 CVH (i7-13620H, RTX 5060) with a synthetic load:
+The processor profile closes Control Center, switches Dynamic Boost off in the BIOS and works against the third cut: the processor limit never goes below 55 W on the charger, and if both chips draw too much, the graphics card is slowed down instead. Measured on the A16 CVH (i7-13620H, RTX 5060) with a synthetic load:
 
 | Load | Before | With the processor profile |
 |---|---|---|
 | Processor full, graphics card about 20 W | 24 W, 2.0 GHz | 82 W at first, then 53-57 W, 3.55 GHz |
-| Both full | 24 W, 2.0 GHz | 45 W, 3.3 GHz after 10-15 seconds |
+| Game-like, both chips busy (75 s) | not measured | 51 W or more, 4.2-4.5 GHz, graphics card about 33 W |
+| Both full | 24 W, 2.0 GHz | About 56 W, but the cut still came twice in 65 seconds |
 
-The price: the graphics card is limited to 70 W instead of 85 W, and it is slowed down further when both chips are fully loaded (33 W in the test). Use the other profile for games that need the graphics card. The third cut cannot be removed, only avoided, so it can still appear for a short time.
+The price: the graphics card is limited to 70 W instead of 85 W, and it is slowed down further when both chips are busy (about 30 W in the test). Use the other profile for games that need the graphics card. The third cut cannot be removed, only avoided, so it can still appear for a short time.
 
 ## What else it does
 
